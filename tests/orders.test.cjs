@@ -19,8 +19,51 @@ test('non-personalized transfer charges only files minus fixed discount',()=>{
 test('rejects invalid amounts, empty orders and discounts consuming the total',()=>{
   for(const change of [{items:[]},{discountUsd:42},{discountUsd:43},{paypalPercent:100},{items:[{name:'A',unitUsd:NaN}]},{items:[{name:'A',unitUsd:-1}]},{items:[{name:'',unitUsd:1}]},{items:[{name:'A',unitUsd:1.005}]}])assert.throws(()=>O.validate({...order(),...change}));
 });
-test('documents and messages show breakdown and license in all three languages',()=>{
-  for(const language of ['es','en','pt']){const o={...order(),language};const html=O.documentHTML(o,()=>''),text=O.message(o);for(const label of ['logo','discount','commercial']){assert.ok(html.includes(O.labels[language][label]));assert.ok(text.includes(O.labels[language][label]));}assert.ok(html.includes('39,69')||html.includes('39.69'));}
+test('documents and messages show customer breakdown and license in all three languages',()=>{
+  for(const language of ['es','en','pt']){const o={...order(),language};const html=O.documentHTML(o,()=>''),text=O.message(o);for(const label of ['logo','packageDiscount','commercial']){assert.ok(html.includes(O.labels[language][label]));assert.ok(text.includes(O.labels[language][label]));}assert.ok(html.includes('39,69')||html.includes('39.69'));}
+});
+test('103 USD order shows 9.65 customer savings and 93.35 payable while keeping the 88 net private',()=>{
+  for(const language of ['es','en','pt']){
+    const o={...order(),language,personalized:false,items:[{name:'Archivo A',unitUsd:80},{name:'Archivo B',unitUsd:23}],discountUsd:15,paypalPercent:5.4};
+    const original=structuredClone(o),a=O.calculate(o),customer=O.customerAmounts(o),m=n=>C.currency(n,'USD',language);
+    assert.equal(a.netUsd,88);assert.equal(a.grossUsd,93.35);assert.equal(a.discountUsd,15);
+    assert.deepEqual(customer,{discountUsd:9.65,paymentAdjustmentUsd:0,totalUsd:93.35});
+    const html=O.documentHTML(o,()=>''),text=O.message(o);
+    for(const output of [html,text]){
+      for(const amount of [80,23,103,9.65,93.35])assert.ok(output.includes(m(amount)));
+      for(const amount of [88,15])assert.ok(!output.includes(m(amount)));
+      assert.ok(output.includes(O.labels[language].finalTotal));
+      assert.ok(!output.includes(O.labels[language].adjusted));
+    }
+    assert.equal((html.match(/class="doc-total"/g)||[]).length,1);
+    const receipt={number:'R-TEST',status:'paid',paid_date:'2026-12-14',payment_method:'paypal',paid_amount:93.35,currency:'USD'};
+    const paidHTML=O.documentHTML(o,()=>'',o.items,1,1,receipt);
+    assert.ok(paidHTML.includes(m(9.65)));assert.ok(!paidHTML.includes(m(88)));assert.ok(!paidHTML.includes(m(15)));
+    assert.deepEqual(o,original);
+  }
+});
+test('no or small internal discount shows a payment adjustment instead of fictitious customer savings',()=>{
+  for(const discountUsd of [0,1,5]){
+    const o={...order(),personalized:false,items:[{name:'Archivo',unitUsd:103}],discountUsd,paypalPercent:5.4};
+    const a=O.calculate(o),customer=O.customerAmounts(o);
+    assert.equal(customer.discountUsd,0);assert.equal(customer.paymentAdjustmentUsd,C.round(a.grossUsd-103));
+    for(const output of [O.documentHTML(o,()=>''),O.message(o)]){
+      assert.ok(output.includes(O.labels.pt.paymentAdjustment));assert.ok(!output.includes(O.labels.pt.packageDiscount));
+    }
+  }
+});
+test('customer breakdown balances to the cent for PayPal, transfer, logo and zero discounts',()=>{
+  for(const paymentMethod of ['paypal','other'])for(const personalized of [false,true])for(const discountUsd of [0,.01,5,15])for(const paypalPercent of [0,5.4,6]){
+    const o={...order(),paymentMethod,personalized,discountUsd,paypalPercent};
+    const a=O.calculate(o),customer=O.customerAmounts(o);
+    assert.equal(C.round(a.subtotalUsd+a.logoUsd-customer.discountUsd+customer.paymentAdjustmentUsd),a.grossUsd);
+    assert.ok(!customer.discountUsd||!customer.paymentAdjustmentUsd);
+    if(paymentMethod==='other'){assert.equal(customer.discountUsd,discountUsd);assert.equal(customer.paymentAdjustmentUsd,0);}
+  }
+  const o={...order(),paymentMethod:'other',discountUsd:0};
+  for(const output of [O.documentHTML(o,()=>''),O.message(o)]){
+    assert.ok(!output.includes(O.labels.pt.packageDiscount));assert.ok(!output.includes(O.labels.pt.paymentAdjustment));assert.ok(!output.includes(O.labels.pt.finalTotal));
+  }
 });
 test('escapes names and notes instead of executing embedded HTML',()=>{
   const o=order();o.client.name='<img src=x onerror=alert(1)>';o.items[0].name='<script>alert(1)</script>';o.notes='<iframe src=x>';
@@ -65,3 +108,4 @@ test('unavailable or invalid rates never produce a local amount; receipts retain
   const receipt={number:'R-TEST',status:'paid',paid_date:'2026-09-22',payment_method:'paypal',paid_amount:39.69,currency:'USD'};
   assert.ok(!O.documentHTML(o,()=> '',o.items,1,1,receipt).includes('Equivalente aproximado'));
 });
+

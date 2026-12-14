@@ -42,6 +42,8 @@ La sección **Pedidos de archivos** prepara presupuestos para archivos existente
 - Se consulta `jg3dworks/main/catalog/data.js` como JSON, sin ejecutar el contenido remoto. Si no se puede actualizar, se muestra la fecha de la copia incluida en `orders-catalog.json`. Los precios son referencias del catálogo: no una consulta en tiempo real a Cults.
 - Activar marca del cliente agrega 20% a todos los archivos. Después se resta el descuento fijo en USD. El total debe ser positivo.
 - Para PayPal se calcula el bruto necesario para cubrir el neto acordado usando la comisión configurada y redondeo hacia arriba al centavo. La comisión vigente en la aplicación se conserva en cada pedido.
+- El descuento ingresado es interno y reduce el neto deseado. El panel separa ese cálculo del resumen para el cliente. PDF y WhatsApp mantienen cada precio de archivo y la personalización; muestran como descuento del paquete únicamente la diferencia positiva entre ese subtotal y el total final con tasas incluidas. Ejemplo: archivos USD 103, descuento interno USD 15 y comisión configurada de 5,4% + USD 0,30 dan un neto deseado de USD 88, un ahorro visible de USD 9,65 y un total final de USD 93,35. El neto y el subtotal intermedio no aparecen en el documento ni en el mensaje.
+- Si la reducción interna no alcanza a cubrir las tasas, se muestra un ajuste por medio de pago para que la suma coincida, sin prometer un ahorro inexistente. Con transferencia se conserva el descuento completo. Los cálculos de cobro, pedidos guardados, recibos e ingresos no se modifican; los recibos de pedidos también usan el desglose visible al cliente.
 - Elegir uso personal o venta de piezas impresas. PDF y texto WhatsApp ES/EN/PT incluyen archivo/precio, personalización, descuento, total y condición de 100% anticipado. El código de impresión pagina los pedidos extensos.
 - **Revisar cobro** abre fecha, medio, moneda, tipo de cambio, bruto y comisión editables. Una casilla confirma la revisión; cerrar no guarda ni suma ingresos. El importe debe coincidir con el total completo. Para cobros en otra moneda se usa el cambio acordado, sin inferirlo automáticamente de un pago parcial.
 - El estado pagado se deriva del recibo válido. **Marcar entregado** solo se habilita tras el cobro y no crea otro ingreso. Si se anula el recibo, vuelve a quedar pendiente; el reemplazo requiere una nueva confirmación.
@@ -57,11 +59,11 @@ El recibo usa `source_quote_id` para vincular el pedido y guarda su copia inmuta
 ### Verificación del módulo de pedidos
 
 Ejecutar con Node: `node --test tests/orders.test.cjs tests/orders-payment.test.cjs`.
-Las 12 pruebas cubren cálculo, redondeo, idiomas, escape de texto, pagos parciales, reintentos, concurrencia, anulación y cambios de sesión.
+Las pruebas cubren cálculo, redondeo, conciliación del descuento visible en ES/EN/PT, privacidad del neto en documentos y mensajes, escape de texto, pagos parciales, reintentos, concurrencia, anulación y cambios de sesión.
 
 Se comprobó el formato de inserción contra Supabase usando el rol autenticado dentro de una transacción revertida. Se confirmó después que no quedó el registro de prueba.
 
-`tests/orders-browser.cjs` contiene el recorrido con transporte Supabase simulado para ejecutar con Playwright y Chromium instalados, sirviendo esta carpeta en `http://127.0.0.1:8765`. No accede a producción. La revisión visual y esa prueba de navegador quedaron pendientes en este entorno: no había Chromium instalado y el navegador remoto bloqueó la apertura de archivos locales. Revisar móvil y PDF antes de publicar.
+`tests/orders-browser.cjs` contiene el recorrido con transporte Supabase simulado para ejecutar con Playwright y Chromium instalados, sirviendo esta carpeta en `http://127.0.0.1:8765`. No accede a producción. Se puede indicar el ejecutable con `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`. El recorrido comprueba edición, vista previa, impresión A4, WhatsApp, conversión, pagos y disposición móvil; incluye el caso de USD 103 / descuento interno USD 15 / total final USD 93,35. Los datos y cobros de estas pruebas son ficticios.
 
 ## Publicación
 
@@ -88,3 +90,4 @@ Solo se permite actualizar estado y motivo; los importes y el cliente guardado s
 ### Verificación
 
 Se probaron cálculos, tres idiomas y monedas, alta de cliente, estados, historial, PDF y regresión de presupuestos con datos ficticios. En Supabase se verificaron permisos, aislamiento por usuario, numeración, edición restringida y anulación dentro de transacciones revertidas. No se agregaron pagos de prueba permanentes.
+

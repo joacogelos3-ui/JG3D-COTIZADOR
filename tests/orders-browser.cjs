@@ -22,27 +22,34 @@ const mock=`window.supabase={createClient(){
       data=data.slice(offset,end+1);return {data:single?data[0]||null:structuredClone(data),error:null};
     }).then(resolve,reject)}};return chain;
   }
-  return {from,auth:{getSession:async()=>({data:{session:{user:{id:owner,email:'test@example.com'}}},error:null}),signOut:async()=>({})},functions:{invoke:async()=>({data:{active:0},error:null})}}};`;
+  return {from,auth:{getSession:async()=>({data:{session:{user:{id:owner,email:'test@example.com'}}},error:null}),signOut:async()=>({})},functions:{invoke:async()=>({data:{active:0},error:null})}};}};`;
 (async()=>{
-  const browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1440,height:1100}});const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept('Prueba de anulación'));
+  const browser=await chromium.launch({headless:true,...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH}:{})});const page=await browser.newPage({viewport:{width:1440,height:1100}});const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept('Prueba de anulación'));
+  page.setDefaultTimeout(10000);
   await page.route('**/*',async route=>{
     const url=route.request().url();if(url.startsWith('http://127.0.0.1:8765/'))return route.continue();
     if(url.includes('supabase-js'))return route.fulfill({contentType:'application/javascript',body:mock});
     if(url.endsWith('/catalog/data.js'))return route.fulfill({contentType:'text/javascript',body:'const CATALOG = '+JSON.stringify(catalog.products.map(p=>({s:p.id,n:p.name,p:p.price,u:p.url,b:p.brand,v:p.vehicle})))+';'});
-    if(url.includes('dolarapi'))return route.fulfill({json:{venta:1300,fechaActualizacion:new Date().toISOString()}});
-    if(url.includes('open.er-api'))return route.fulfill({json:{result:'success',rates:{USD:1.1,BRL:5.4},time_last_update_unix:Math.floor(Date.now()/1000)}});
+    if(url.includes('dolarapi'))return route.fulfill({json:{casa:'blue',venta:1300,fechaActualizacion:new Date().toISOString()}});
+    if(url.includes('open.er-api'))return route.fulfill({json:{result:'success',base_code:'USD',rates:{USD:1.1,BRL:5.4},time_last_update_unix:Math.floor(Date.now()/1000)}});
     return route.fulfill({status:200,body:''});
   });
-  await page.goto('http://127.0.0.1:8765/');await page.locator('#appShell').waitFor({state:'visible'});await page.locator('[data-view="orders"]').click();
+  await page.goto('http://127.0.0.1:8765/');
+  try{await page.locator('#appShell').waitFor({state:'visible'});}catch(error){console.error('Test app failed to start:',await page.locator('#authMessage').textContent(),errors);await browser.close();throw error;}
+  await page.locator('[data-view="orders"]').click();
   await page.locator('#orderNew').click();await page.locator('#oName').fill('Cliente de prueba');await page.locator('#oEmail').fill('cliente@example.com');
   await page.locator('#oSearch').fill('Chevette');await page.locator('[data-o-product]').first().click();await page.locator('[data-o-price]').fill('20');
   await page.locator('#oManual').click();await page.locator('[data-o-name]').last().fill('Producto manual <sin HTML>');await page.locator('[data-o-price]').last().fill('15');
   await page.locator('#oPersonalized').selectOption('1');await page.locator('#oDiscount').fill('5');await page.locator('#oLicense').selectOption('commercial');
   assert.match(await page.locator('#oTotals').textContent(),/39,69/);
+  assert.match(await page.locator('.order-client-summary').textContent(),/2,31/);
   await page.screenshot({path:screenshotPath('orders-desktop.png'),fullPage:true});
   await page.locator('#oSave').click();await page.locator('#previewModal.open').waitFor();
   assert.equal(await page.evaluate(()=>window.testDB.receipts.length),0);assert.equal(await page.evaluate(()=>window.testDB.workspaces[0].quotes.filter(q=>q.kind==='file_order').length),1);
   assert.match(await page.locator('#quoteDocument').textContent(),/Personalização da marca/);
+  assert.match(await page.locator('#quoteDocument').textContent(),/Desconto especial do pacote/);
+  assert.match(await page.locator('#quoteDocument').textContent(),/2,31/);
+  assert.doesNotMatch(await page.locator('#quoteDocument').textContent(),/Subtotal com ajustes|USD 37,00|USD 5,00/);
   await page.keyboard.press('Escape');await page.reload();await page.locator('#appShell').waitFor({state:'visible'});await page.locator('[data-view="orders"]').click();
   await page.locator('[data-o-pay]').click();await page.locator('#orderPayment').waitFor({state:'visible'});await page.locator('#opClose').click();assert.equal(await page.evaluate(()=>window.testDB.receipts.length),0);
   await page.locator('[data-o-pay]').click();await page.locator('#opPaid').fill('20');await page.locator('#opConfirmed').check();await page.locator('#opSave').click();await page.locator('#opError').filter({hasText:'No se confirmó'}).waitFor();assert.equal(await page.evaluate(()=>window.testDB.receipts.length),0);
@@ -55,6 +62,25 @@ const mock=`window.supabase={createClient(){
   await page.screenshot({path:screenshotPath('orders-document.png'),fullPage:true});await page.keyboard.press('Escape');
   await page.setViewportSize({width:390,height:844});await page.screenshot({path:screenshotPath('orders-mobile.png'),fullPage:true});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
-  assert.deepEqual(errors,[]);console.log('PASS: catalog + manual item; persistence; ES/EN/PT core; review/cancel/partial block; lost-response retry; paid and delivered once; balance; print; mobile.');
+  await page.setViewportSize({width:1440,height:1100});
+  await page.evaluate(()=>{window.testDB.workspaces[0].settings.paypalPercent=5.4;window.persistTestDB();});
+  await page.reload();await page.locator('#appShell').waitFor({state:'visible'});await page.locator('[data-view="orders"]').click();
+  await page.locator('#orderNew').click();await page.locator('#oName').fill('Ejemplo paquete 103 USD');
+  for(const [name,price] of [['Archivo A','80'],['Archivo B','23']]){await page.locator('#oManual').click();await page.locator('[data-o-name]').last().fill(name);await page.locator('[data-o-price]').last().fill(price);}
+  await page.locator('#oDiscount').fill('15');await page.locator('#oLicense').selectOption('commercial');
+  assert.match(await page.locator('#oTotals').textContent(),/Neto deseado: USD 88,00/);
+  assert.match(await page.locator('.order-client-summary').textContent(),/9,65[\s\S]*93,35/);
+  await page.locator('#oSave').click();await page.locator('#previewModal.open').waitFor();
+  const example=await page.locator('#quoteDocument').textContent();
+  assert.match(example,/Subtotal dos arquivos[\s\S]*103,00[\s\S]*Desconto especial do pacote[\s\S]*9,65/);
+  assert.match(example,/Total final via PayPal · taxas incluídas[\s\S]*93,35/);assert.doesNotMatch(example,/Subtotal com ajustes|USD 88,00|USD 15,00/);
+  assert.match(example,/Equivalente aproximado: BRL 504,09/);
+  await page.context().grantPermissions(['clipboard-read','clipboard-write']);await page.locator('#copyWhatsapp').click();
+  const message=await page.evaluate(()=>navigator.clipboard.readText());assert.match(message,/9,65[\s\S]*93,35/);assert.doesNotMatch(message,/USD 88,00|USD 15,00/);
+  const examplePrint=await page.evaluate(()=>{window.dispatchEvent(new Event('beforeprint'));return {pages:document.querySelectorAll('.receipt-print-page').length,text:document.querySelector('#quotePrintSheet').textContent};});
+  assert.equal(examplePrint.pages,1);assert.match(examplePrint.text,/9,65[\s\S]*93,35/);assert.doesNotMatch(examplePrint.text,/USD 88,00|USD 15,00/);
+  await page.screenshot({path:screenshotPath('orders-customer-example.png'),fullPage:true});
+  assert.deepEqual(errors,[]);console.log('PASS: catalog + manual item; persistence; ES/EN/PT core; review/cancel/partial block; lost-response retry; paid and delivered once; balance; print; mobile; 103 USD customer PDF + copied WhatsApp + FX.');
   await browser.close();
 })().catch(e=>{console.error(e);process.exit(1)});
+

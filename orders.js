@@ -25,14 +25,14 @@ window.JG3DOrders={create(host){
     <div id="oItems"></div><p class="section-copy">Precios en USD editables para este pedido. Cada fila corresponde a un archivo o pack.</p>
     <div class="form-grid two">
       <label>Personalización<select id="oPersonalized"><option value="0">Marca JG3D · sin adicional</option><option value="1">Marca del cliente · +20% a todos los archivos</option></select></label>
-      <label>Descuento fijo USD<input id="oDiscount" type="number" min="0" step="0.01" value="0" required></label>
+      <label>Descuento interno USD<input id="oDiscount" type="number" min="0" step="0.01" value="0" required><small class="section-copy">Reduce tu neto. El ahorro del cliente se calcula con las tasas incluidas.</small></label>
       <label>Permiso de uso<select id="oLicense">${opt({personal:'Uso personal',commercial:'Venta de piezas impresas'})}</select></label>
       <label>Forma de pago<select id="oMethod">${opt({paypal:'PayPal · cubrir comisión',other:'Transferencia / otro medio'})}</select></label>
       <label>Válido hasta<input id="oValid" type="date" required></label>
     </div>
     <div id="oTotals" class="receipt-totals" aria-live="polite"></div>
     <label>Observaciones para el cliente<textarea id="oNotes" rows="3" maxlength="500" placeholder="Marca del cliente, plazo de personalización…"></textarea></label>
-    <p class="section-copy">100% antes de personalizar o entregar. El PDF incluye cada archivo, adicional por logo, descuento y total final.</p>
+    <p class="section-copy">100% antes de personalizar o entregar. PDF y WhatsApp conservan los precios de cada archivo y muestran el ahorro real del cliente y un único total final. Tu neto y el descuento interno no se comparten.</p>
     <p id="oError" class="receipt-error" role="alert"></p><button type="submit" class="primary-button" id="oSave">Guardar pedido y ver presupuesto</button>
   </form>
   <form id="orderPayment" class="panel-card form-section" hidden>
@@ -61,7 +61,14 @@ window.JG3DOrders={create(host){
   function readDraft(){return {...draft,clientId:$('#oClient').value,client:{name:$('#oName').value.trim(),email:$('#oEmail').value.trim(),phone:$('#oPhone').value.trim(),country:$('#oCountry').value},language:$('#oLanguage').value,
     items:[...$('#oItems').children].map(row=>({id:row.dataset.productId || '',url:row.dataset.productUrl || '',name:row.querySelector('[data-o-name]').value.trim(),unitUsd:Number(row.querySelector('[data-o-price]').value)})),
     personalized:$('#oPersonalized').value==='1',discountUsd:Number($('#oDiscount').value),license:$('#oLicense').value,paymentMethod:$('#oMethod').value,validUntil:$('#oValid').value,notes:$('#oNotes').value.trim()};}
-  function totals(){if(!draft)return;try{const a=O.calculate(readDraft());$('#oTotals').innerHTML=`Archivos: <strong>${C.currency(a.subtotalUsd)}</strong> · Logo: <strong>+ ${C.currency(a.logoUsd)}</strong> · Descuento: <strong>− ${C.currency(a.discountUsd)}</strong><br>Neto deseado: ${C.currency(a.netUsd)} · Total a pagar: <strong>${C.currency(a.grossUsd)}</strong>${$('#oMethod').value==='paypal'?`<br>Comisión estimada: ${draft.paypalPercent}% + ${C.currency(draft.paypalFixed)}. Incluida en el total.`:''}`;}catch(error){$('#oTotals').textContent=error.message;}}
+  function totals(){
+    if(!draft)return;
+    try{
+      const order=readDraft(),a=O.calculate(order),customer=O.customerAmounts(order);
+      $('#oTotals').innerHTML=`<div><strong>Solo para vos · cálculo interno</strong><br>Archivos: ${C.currency(a.subtotalUsd)} · Logo: + ${C.currency(a.logoUsd)} · Descuento interno: − ${C.currency(a.discountUsd)}<br>Neto deseado: <strong>${C.currency(a.netUsd)}</strong>${order.paymentMethod==='paypal'?`<small>Comisión estimada: ${draft.paypalPercent}% + ${C.currency(draft.paypalFixed)}. Ya contemplada en el total final.</small>`:''}</div>
+      <div class="order-client-summary"><strong>Resumen que verá el cliente</strong>${customer.discountUsd>0?`<br>Descuento del paquete: <strong>− ${C.currency(customer.discountUsd)}</strong>`:''}${customer.paymentAdjustmentUsd>0?`<br>Ajuste por medio de pago: + ${C.currency(customer.paymentAdjustmentUsd)}`:''}<br>Total final${order.paymentMethod==='paypal'?' · tasas incluidas':''}: <strong>${C.currency(customer.totalUsd)}</strong></div>`;
+    }catch(error){$('#oTotals').textContent=error.message;}
+  }
   function addItem(item={}){
     if($('#oItems').children.length>=30)return host.toast('Máximo 30 archivos por pedido.');
     const row=document.createElement('div');row.className='order-item';row.dataset.productId=item.id || '';row.dataset.productUrl=item.url || '';
@@ -173,3 +180,4 @@ window.JG3DOrders={create(host){
   return {start(){active=true;generation++;render();},stop(){active=false;generation++;draft=null;paymentOrder=null;$('#orderForm').reset();$('#orderPayment').reset();$('#orderForm').hidden=true;$('#orderPayment').hidden=true;$('#oRows').replaceChildren();$('#oItems').replaceChildren();},render,
     document:order=>O.documentHTML(order,host.footer),message:O.message,preparePrint:order=>O.preparePrint(order,host.footer)};
 }};
+

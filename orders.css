@@ -3,6 +3,8 @@
 #view-orders form{margin:24px 0}
 #view-orders .row-actions{flex-wrap:wrap;min-width:180px}
 #view-orders .receipt-confirm input{width:18px}
+#oTotals .order-client-summary{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+#oTotals small{display:block;font-size:12px;color:var(--muted)}
 .order-catalog{margin:26px 0;padding:20px;border:1px solid var(--line);border-radius:12px}
 .order-results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0;max-height:310px;overflow:auto}
 .order-result{display:grid;grid-template-columns:1fr auto;gap:8px;text-align:left;background:#18181d;color:#eee;border:1px solid var(--line);border-radius:8px;padding:12px;cursor:pointer;font:inherit;font-size:12px}
@@ -19,3 +21,4 @@
 .order-print-root .doc-total{margin-top:18px;padding:16px 22px}
 .order-print-root .doc-footer{margin-top:18px;padding-top:12px}
 @media(max-width:700px){.order-results{grid-template-columns:1fr}.order-item{grid-template-columns:minmax(0,1fr) 110px}.order-item>label:first-child{grid-column:1/-1}.order-doc-totals{width:100%}#view-orders .form-grid.two{grid-template-columns:1fr}}
+

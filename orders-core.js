@@ -7,6 +7,9 @@
     en: { title:'STL file order', item:'File', price:'Price USD', subtotal:'Files subtotal', logo:'Brand customization (+20%)', discount:'Discount', adjusted:'Adjusted subtotal', total:'Total payable', paypal:'Total payable via PayPal', license:'Usage permission', personal:'Personal use', commercial:'Sale of printed parts', terms:'100% payment before customization or delivery. Digital files; physical parts are not included. Sharing or reselling the digital files is not permitted.', page:'Page', date:'Date', valid:'Valid until', notes:'Notes', hello:'Hello', receipt:'Payment receipt', order:'Order', paid:'PAID', void:'VOID', pending:'QUOTATION', payDate:'Payment date', method:'Payment method', received:'Amount received' },
     pt: { title:'Pedido de arquivos STL', item:'Arquivo', price:'Preço USD', subtotal:'Subtotal dos arquivos', logo:'Personalização da marca (+20%)', discount:'Desconto', adjusted:'Subtotal com ajustes', total:'Total a pagar', paypal:'Total a pagar via PayPal', license:'Permissão de uso', personal:'Uso pessoal', commercial:'Venda de peças impressas', terms:'100% do pagamento antes da personalização ou entrega. Arquivos digitais; não inclui peças físicas. Não é permitido compartilhar nem revender os arquivos digitais.', page:'Página', date:'Data', valid:'Válido até', notes:'Observações', hello:'Olá', receipt:'Recibo de pagamento', order:'Pedido', paid:'PAGO', void:'ANULADO', pending:'ORÇAMENTO', payDate:'Data do pagamento', method:'Forma de pagamento', received:'Total recebido' }
   };
+  Object.assign(labels.es,{packageDiscount:'Descuento del paquete',paymentAdjustment:'Ajuste por medio de pago',finalTotal:'Total final por PayPal · tasas incluidas'});
+  Object.assign(labels.en,{packageDiscount:'Package discount',paymentAdjustment:'Payment method adjustment',finalTotal:'Final total via PayPal · fees included'});
+  Object.assign(labels.pt,{packageDiscount:'Desconto especial do pacote',paymentAdjustment:'Ajuste pela forma de pagamento',finalTotal:'Total final via PayPal · taxas incluídas'});
   function cents(value) {
     const n=Number(value);
     if (!Number.isFinite(n) || n<0 || n>1000000) throw Error('Revisá los importes: deben ser números positivos o cero.');
@@ -24,6 +27,12 @@
     if(gross>100000000) throw Error('El total del pedido supera el máximo permitido.');
     const fee=order.paymentMethod==='paypal' ? Math.round(gross*percent/100+fixed) : 0;
     return {subtotalUsd:subtotal/100,logoUsd:logo/100,discountUsd:discount/100,netUsd:net/100,grossUsd:gross/100,feeUsd:fee/100};
+  }
+  // Reconcile public catalog prices with the payable total, never the private net target.
+  function customerAmounts(order) {
+    const a=calculate(order);
+    const difference=Math.round(a.subtotalUsd*100)+Math.round(a.logoUsd*100)-Math.round(a.grossUsd*100);
+    return {discountUsd:Math.max(0,difference)/100,paymentAdjustmentUsd:Math.max(0,-difference)/100,totalUsd:a.grossUsd};
   }
   function validate(order) {
     if (!order.client?.name?.trim()) throw Error('Ingresá el nombre del cliente.');
@@ -58,20 +67,20 @@
     return `${label}: ${C.currency(ref.amount,ref.currency,order.language)}`;
   }
   function documentHTML(order,footer,items=order.items,page=1,pages=1,receipt=null) {
-    const lang=order.language, l=labels[lang], common=C.labels[lang], e=C.escape, money=n=>C.currency(n,'USD',lang), a=calculate(order), last=page===pages;
+    const lang=order.language, l=labels[lang], common=C.labels[lang], e=C.escape, money=n=>C.currency(n,'USD',lang), a=calculate(order), customer=customerAmounts(order), last=page===pages;
     const field=(name,value)=>`<div class="doc-field"><span>${e(name)}</span><strong>${e(value)}</strong></div>`;
     const rows=items.map(i=>`<tr><td><strong>${e(i.name)}</strong></td><td>${money(i.unitUsd)}</td></tr>`).join('');
     return `<header class="doc-header"><div class="doc-brand"><img class="doc-logo" src="https://raw.githubusercontent.com/joacogelos3-ui/jg3dworks/main/assets/jg3d-logo.png" alt="JG3D Works"></div><div class="doc-meta"><span>${receipt?l.receipt:l.title}</span><h2>${e(receipt?.number || order.number)}</h2><p>${l.page} ${page} / ${pages}</p></div></header>
       <span class="doc-kicker">JG3D WORKS · ${receipt?(receipt.status==='void'?l.void:l.paid):l.pending}</span><h1 class="doc-title">${l.title}</h1>
       <div class="doc-grid">${field(common.client,order.client.name)}${field(common.country,C.country(order.client.country,lang))}${field(common.email,order.client.email || '—')}${field(l.order,order.number)}${field(receipt?l.payDate:l.date,receipt?.paid_date || order.createdAt.slice(0,10))}${field(receipt?l.method:l.valid,receipt?common.methods[receipt.payment_method]:order.validUntil)}</div>
       <section class="doc-section"><table class="receipt-doc-table order-doc-table"><thead><tr><th>${l.item}</th><th>${l.price}</th></tr></thead><tbody>${rows}</tbody></table></section>
-      ${last?`<section class="order-doc-totals"><p><span>${l.subtotal}</span><strong>${money(a.subtotalUsd)}</strong></p>${order.personalized?`<p><span>${l.logo}</span><strong>+ ${money(a.logoUsd)}</strong></p>`:''}${a.discountUsd>0?`<p><span>${l.discount}</span><strong>− ${money(a.discountUsd)}</strong></p>`:''}${order.paymentMethod==='paypal'?`<p><span>${l.adjusted}</span><strong>${money(a.netUsd)}</strong></p>`:''}</section>
+      ${last?`<section class="order-doc-totals"><p><span>${l.subtotal}</span><strong>${money(a.subtotalUsd)}</strong></p>${order.personalized?`<p><span>${l.logo}</span><strong>+ ${money(a.logoUsd)}</strong></p>`:''}${customer.discountUsd>0?`<p><span>${l.packageDiscount}</span><strong>− ${money(customer.discountUsd)}</strong></p>`:''}${customer.paymentAdjustmentUsd>0?`<p><span>${l.paymentAdjustment}</span><strong>+ ${money(customer.paymentAdjustmentUsd)}</strong></p>`:''}</section>
       <section class="doc-section"><h3>${l.license}: ${order.license==='commercial'?l.commercial:l.personal}</h3><p>${l.terms}</p>${order.notes?`<p><strong>${l.notes}:</strong> ${e(order.notes).replace(/\n/g,'<br>')}</p>`:''}</section>
-      <div class="doc-total"><div><span>${receipt?l.received:order.paymentMethod==='paypal'?l.paypal:l.total}</span><strong>${receipt?C.currency(receipt.paid_amount,receipt.currency,lang):money(a.grossUsd)}</strong>${!receipt&&referenceText(order)?`<small class="doc-price-reference">${e(referenceText(order))}</small>`:''}${receipt&&receipt.currency!=='USD'?`<small>${money(a.grossUsd)}</small>`:''}</div></div>${receipt?`<p class="receipt-legal">${common.legal}</p>`:''}`:''}${footer(common)}`;
+      <div class="doc-total"><div><span>${receipt?l.received:order.paymentMethod==='paypal'?l.finalTotal:l.total}</span><strong>${receipt?C.currency(receipt.paid_amount,receipt.currency,lang):money(customer.totalUsd)}</strong>${!receipt&&referenceText(order)?`<small class="doc-price-reference">${e(referenceText(order))}</small>`:''}${receipt&&receipt.currency!=='USD'?`<small>${money(a.grossUsd)}</small>`:''}</div></div>${receipt?`<p class="receipt-legal">${common.legal}</p>`:''}`:''}${footer(common)}`;
   }
   function message(order) {
-    const l=labels[order.language],a=calculate(order),m=n=>C.currency(n,'USD',order.language);
-    return `${l.hello} ${order.client.name},\n${l.title}: ${order.number}\n\n${order.items.map(i=>`• ${i.name}: ${m(i.unitUsd)}`).join('\n')}\n\n${l.subtotal}: ${m(a.subtotalUsd)}${order.personalized?'\n'+l.logo+': + '+m(a.logoUsd):''}\n${l.discount}: − ${m(a.discountUsd)}\n${order.paymentMethod==='paypal'?l.paypal:l.total}: ${m(a.grossUsd)}${referenceText(order)?'\n'+referenceText(order):''}\n\n${l.license}: ${order.license==='commercial'?l.commercial:l.personal}\n${l.valid}: ${order.validUntil}\n${l.terms}${order.notes?'\n\n'+order.notes:''}`;
+    const l=labels[order.language],a=calculate(order),customer=customerAmounts(order),m=n=>C.currency(n,'USD',order.language);
+    return `${l.hello} ${order.client.name},\n${l.title}: ${order.number}\n\n${order.items.map(i=>`• ${i.name}: ${m(i.unitUsd)}`).join('\n')}\n\n${l.subtotal}: ${m(a.subtotalUsd)}${order.personalized?'\n'+l.logo+': + '+m(a.logoUsd):''}${customer.discountUsd>0?'\n'+l.packageDiscount+': − '+m(customer.discountUsd):''}${customer.paymentAdjustmentUsd>0?'\n'+l.paymentAdjustment+': + '+m(customer.paymentAdjustmentUsd):''}\n${order.paymentMethod==='paypal'?l.finalTotal:l.total}: ${m(customer.totalUsd)}${referenceText(order)?'\n'+referenceText(order):''}\n\n${l.license}: ${order.license==='commercial'?l.commercial:l.personal}\n${l.valid}: ${order.validUntil}\n${l.terms}${order.notes?'\n\n'+order.notes:''}`;
   }
   function preparePrint(order,footer,receipt=null) {
     if(document.querySelector('#quotePrintSheet')) return document.querySelector('#quotePrintSheet');
@@ -86,5 +95,6 @@
     });
     build();while(size>1&&overflows()){size--;build();}return sheet;
   }
-  root.JG3DOrderCore={calculate,validate,documentHTML,message,preparePrint,labels,localReference,ensureLocalReference};
+  root.JG3DOrderCore={calculate,customerAmounts,validate,documentHTML,message,preparePrint,labels,localReference,ensureLocalReference};
 })(typeof window==='undefined'?globalThis:window);
+
