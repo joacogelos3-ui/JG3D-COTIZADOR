@@ -4,6 +4,7 @@ const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const screenshotPath=name=>require('node:path').join(require('node:os').tmpdir(),name);
 const catalog=JSON.parse(readFileSync(require('node:path').join(__dirname,'../orders-catalog.json'),'utf8'));
+let catalogOffline=false;
 const mock=`window.supabase={createClient(){
   const owner='00000000-0000-4000-8000-000000000001';
   const seed={workspaces:[{user_id:owner,clients:[],quotes:[],settings:{modelRate:10,renderRate:5,personalization:5,paymentThreshold:50,paypalPercent:6,paypalFixed:.3,validDays:7,nextNumber:1,rates:{USD:1,BRL:5.4,ARS:1300}}}],receipts:[],cults_sales:[],cults_sync_state:[]};
@@ -29,7 +30,7 @@ const mock=`window.supabase={createClient(){
   await page.route('**/*',async route=>{
     const url=route.request().url();if(url.startsWith('http://127.0.0.1:8765/'))return route.continue();
     if(url.includes('supabase-js'))return route.fulfill({contentType:'application/javascript',body:mock});
-    if(url.endsWith('/catalog/data.js'))return route.fulfill({contentType:'text/javascript',body:'const CATALOG = '+JSON.stringify(catalog.products.map(p=>({s:p.id,n:p.name,p:p.price,u:p.url,b:p.brand,v:p.vehicle})))+';'});
+    if(url.endsWith('/catalog/data.js'))return catalogOffline?route.fulfill({status:503,body:'Unavailable'}):route.fulfill({contentType:'text/javascript',body:'const CATALOG = '+JSON.stringify(catalog.products.map(p=>({s:p.id,n:p.name,p:p.price,u:p.url,b:p.brand,v:p.vehicle,t:p.category})))+';'});
     if(url.includes('dolarapi'))return route.fulfill({json:{casa:'blue',venta:1300,fechaActualizacion:new Date().toISOString()}});
     if(url.includes('open.er-api'))return route.fulfill({json:{result:'success',base_code:'USD',rates:{USD:1.1,BRL:5.4},time_last_update_unix:Math.floor(Date.now()/1000)}});
     return route.fulfill({status:200,body:''});
@@ -38,6 +39,22 @@ const mock=`window.supabase={createClient(){
   try{await page.locator('#appShell').waitFor({state:'visible'});}catch(error){console.error('Test app failed to start:',await page.locator('#authMessage').textContent(),errors);await browser.close();throw error;}
   await page.locator('[data-view="orders"]').click();
   await page.locator('#orderNew').click();await page.locator('#oName').fill('Cliente de prueba');await page.locator('#oEmail').fill('cliente@example.com');
+  const gol='injepro-t3k-t4k-t5k-dashboard-instrument-panel-vw-gol-g2-parati-saveiro';
+  await page.locator('#oSearch').fill('g2 painel injepro');
+  await page.locator('[data-o-product="'+gol+'"]').waitFor();assert.equal(await page.locator('[data-o-product]').count(),1);
+  await page.locator('[data-o-product="'+gol+'"]').click();assert.equal(await page.locator('[data-o-price]').inputValue(),'30');
+  assert.equal(await page.locator('[data-o-product="'+gol+'"]').isDisabled(),true);
+  await page.locator('#oSearch').press('Enter');assert.equal(await page.locator('#previewModal.open').count(),0);assert.equal(await page.evaluate(()=>window.testDB.workspaces[0].quotes.length),0);
+  await page.locator('[data-o-remove]').click();assert.equal(await page.locator('[data-o-product="'+gol+'"]').isEnabled(),true);
+  for(const query of ['e36 nano pro','ft 450 gol g3','difusor audi 52 mm','conector 44 pines']){await page.locator('#oSearch').fill(query);assert.ok(await page.locator('[data-o-product]').count()>0,query);}
+  await page.locator('#oSearch').fill('https://cults3d.com/en/3d-model/tool/'+gol);assert.equal(await page.locator('[data-o-product]').count(),1);
+  await page.locator('#oSearchClear').click();assert.equal(await page.locator('[data-o-product]').count(),12);
+  await page.locator('#oSearchMore').click();assert.equal(await page.locator('[data-o-product]').count(),24);assert.match(await page.locator('#oSearchCount').textContent(),/24 de 140/);
+  await page.locator('[data-o-search="nano pro e36"]').click();assert.equal(await page.locator('[data-o-product]').count(),1);
+  await page.locator('#oSearch').fill('no-existe-zz987654');assert.equal(await page.locator('[data-o-product]').count(),0);assert.match(await page.locator('#oSearchCount').textContent(),/Sin coincidencias/);assert.equal(await page.locator('#oManual').isVisible(),true);
+  catalogOffline=true;await page.locator('#oReloadCatalog').click();await page.locator('#oCatalogStatus').filter({hasText:'Copia del catálogo del 2026-12-14'}).waitFor();
+  await page.locator('#oSearch').fill('tablero injepro gol g2');assert.equal(await page.locator('[data-o-product]').count(),1);assert.equal(await page.locator('[data-o-product="'+gol+'"]').count(),1);
+  catalogOffline=false;await page.locator('#oReloadCatalog').click();await page.locator('#oCatalogStatus').filter({hasText:'catálogo actualizado'}).waitFor();
   await page.locator('#oSearch').fill('Chevette');await page.locator('[data-o-product]').first().click();await page.locator('[data-o-price]').fill('20');
   await page.locator('#oManual').click();await page.locator('[data-o-name]').last().fill('Producto manual <sin HTML>');await page.locator('[data-o-price]').last().fill('15');
   await page.locator('#oPersonalized').selectOption('1');await page.locator('#oDiscount').fill('5');await page.locator('#oLicense').selectOption('commercial');
@@ -80,7 +97,8 @@ const mock=`window.supabase={createClient(){
   const examplePrint=await page.evaluate(()=>{window.dispatchEvent(new Event('beforeprint'));return {pages:document.querySelectorAll('.receipt-print-page').length,text:document.querySelector('#quotePrintSheet').textContent};});
   assert.equal(examplePrint.pages,1);assert.match(examplePrint.text,/9,65[\s\S]*93,35/);assert.doesNotMatch(examplePrint.text,/USD 88,00|USD 15,00/);
   await page.screenshot({path:screenshotPath('orders-customer-example.png'),fullPage:true});
-  assert.deepEqual(errors,[]);console.log('PASS: catalog + manual item; persistence; ES/EN/PT core; review/cancel/partial block; lost-response retry; paid and delivered once; balance; print; mobile; 103 USD customer PDF + copied WhatsApp + FX.');
+  assert.deepEqual(errors,[]);console.log('PASS: multilingual keyword search, models, exact Cults URL, show more, clear, selection/remove, Enter and offline fallback; catalog + manual item; persistence; review/cancel/partial block; lost-response retry; paid and delivered once; balance; print; mobile; 103 USD customer PDF + copied WhatsApp + FX.');
   await browser.close();
 })().catch(e=>{console.error(e);process.exit(1)});
+
 

@@ -1,10 +1,10 @@
 /* Catalog orders share the existing private workspace; receipts remain the income source. */
 window.JG3DOrders={create(host){
   'use strict';
-  const C=window.JG3DReceiptCore,O=window.JG3DOrderCore,e=C.escape,$=s=>document.querySelector(s);
+  const C=window.JG3DReceiptCore,O=window.JG3DOrderCore,S=window.JG3DOrderSearch,e=C.escape,$=s=>document.querySelector(s);
   const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Argentina/Cordoba'}).format(new Date());
   const opt=map=>Object.entries(map).map(([v,label])=>`<option value="${e(v)}">${e(label)}</option>`).join('');
-  let draft=null,paymentOrder=null,busy=false,active=false,catalog=[],catalogLoaded=false,generation=0;
+  let draft=null,paymentOrder=null,busy=false,active=false,catalog=[],catalogIndex=[],shownResults=12,catalogLoaded=false,generation=0;
   const view=document.createElement('section');view.id='view-orders';view.className='view';
   view.innerHTML=`<div class="split-heading"><div><span class="eyebrow">ARCHIVOS EXISTENTES</span><h2>Pedidos de archivos</h2><p>Armá el pedido, compartí el presupuesto y confirmá el cobro antes de entregar.</p></div><button class="primary-button" type="button" id="orderNew">＋ Nuevo pedido</button></div>
   <p id="orderNotice" class="receipt-notice" role="status">Los pedidos pendientes no suman ingresos al balance.</p>
@@ -18,8 +18,11 @@ window.JG3DOrders={create(host){
       <label>Idioma del presupuesto<select id="oLanguage">${opt({pt:'Português',en:'English',es:'Español'})}</select></label>
     </div>
     <section class="order-catalog"><div class="split-heading"><h3>Agregar archivos</h3><button type="button" class="row-button" id="oReloadCatalog">Actualizar catálogo</button></div>
-      <label>Buscar en el catálogo<input id="oSearch" type="search" placeholder="Nombre, ECU o vehículo…"></label>
-      <p id="oCatalogStatus" class="section-copy" role="status"></p><div id="oResults" class="order-results"></div>
+      <div class="order-search-field"><label>Buscar en el catálogo<input id="oSearch" type="search" placeholder="Ej.: painel gol g2 injepro, nano pro e36, FT 450 gol g3" aria-describedby="oSearchHelp oSearchCount"></label><button type="button" class="row-button" id="oSearchClear">Limpiar</button></div>
+      <p id="oSearchHelp" class="section-copy">Combiná equipo, vehículo y pieza en cualquier orden, en español, portugués o inglés. También podés pegar el enlace de Cults.</p>
+      <div class="order-search-examples" aria-label="Ejemplos de búsqueda"><span>Probá:</span><button type="button" class="row-button" data-o-search="painel gol g2 injepro">Panel Gol G2</button><button type="button" class="row-button" data-o-search="nano pro e36">Nano Pro E36</button><button type="button" class="row-button" data-o-search="FT 450 gol g3">FT450 Gol G3</button><button type="button" class="row-button" data-o-search="conector 44 pines">Conector 44 pines</button></div>
+      <p id="oCatalogStatus" class="section-copy" role="status"></p><p id="oSearchCount" class="section-copy" role="status"></p><div id="oResults" class="order-results"></div>
+      <button type="button" class="row-button" id="oSearchMore" hidden>Ver más resultados</button>
       <button type="button" class="secondary-button" id="oManual">＋ Agregar producto manual</button>
     </section>
     <div id="oItems"></div><p class="section-copy">Precios en USD editables para este pedido. Cada fila corresponde a un archivo o pack.</p>
@@ -75,10 +78,12 @@ window.JG3DOrders={create(host){
     row.innerHTML=`<label>Archivo / pack<input data-o-name required maxlength="200" value="${e(item.name || '')}"></label><label>Precio USD<input data-o-price required type="number" min="0" max="1000000" step="0.01" value="${e(item.unitUsd ?? item.price ?? '')}"></label><button type="button" class="row-button danger" data-o-remove>Quitar</button>`;
     $('#oItems').appendChild(row);totals();
   }
-  function searchCatalog(){
-    const q=$('#oSearch').value.trim().toLocaleLowerCase(),selected=new Set([...$('#oItems').children].map(r=>r.dataset.productId).filter(Boolean));
-    const results=catalog.filter(p=>!q||[p.name,p.brand,p.vehicle].join(' ').toLocaleLowerCase().includes(q)).slice(0,12);
-    $('#oResults').innerHTML=results.map(p=>`<button type="button" class="order-result" data-o-product="${e(p.id)}" ${selected.has(p.id)?'disabled':''}><span>${e(p.name)}</span><strong>${C.currency(p.price)}</strong><small>${selected.has(p.id)?'Agregado':'＋ Agregar'}</small></button>`).join('') || '<p class="section-copy">Sin coincidencias. Podés agregar el producto manualmente.</p>';
+  function searchCatalog(reset=true){
+    if(reset!==false)shownResults=12;
+    const selected=new Set([...$('#oItems').children].map(r=>r.dataset.productId).filter(Boolean)),matches=S.search(catalogIndex,$('#oSearch').value),results=matches.slice(0,shownResults);
+    $('#oSearchCount').textContent=matches.length?`Mostrando ${results.length} de ${matches.length} productos${$('#oSearch').value.trim()?' encontrados':''}.`:catalogLoaded?'Sin coincidencias. Probá con menos palabras o agregá el producto manualmente.':'';
+    $('#oSearchMore').hidden=results.length>=matches.length;
+    $('#oResults').innerHTML=results.map(p=>`<button type="button" class="order-result" data-o-product="${e(p.id)}" ${selected.has(p.id)?'disabled':''}><span>${e(p.name)}</span><strong>${C.currency(p.price)}</strong><small>${selected.has(p.id)?'Agregado':'＋ Agregar'}</small></button>`).join('');
   }
   async function loadCatalog(force=false){
     if(catalogLoaded&&!force){searchCatalog();return;}
@@ -86,10 +91,10 @@ window.JG3DOrders={create(host){
     try{
       const response=await fetch('https://raw.githubusercontent.com/joacogelos3-ui/jg3dworks/main/catalog/data.js',{cache:'no-cache',signal:AbortSignal.timeout(6000)});if(!response.ok)throw Error('Catálogo no disponible');
       const text=await response.text(),match=text.match(/const\s+CATALOG\s*=\s*(\[[\s\S]*\])\s*;?\s*$/);if(!match)throw Error('Formato de catálogo no compatible');
-      const data=JSON.parse(match[1]);catalog=normalizeCatalog(data.map(p=>({id:p.s,name:p.n,price:p.p,url:p.u,brand:p.b,vehicle:p.v})));catalogLoaded=true;
+      const data=JSON.parse(match[1]);catalog=normalizeCatalog(data.map(p=>({id:p.s,name:p.n,price:p.p,url:p.u,brand:p.b,vehicle:p.v,category:p.t})));catalogIndex=S.createIndex(catalog);catalogLoaded=true;
       $('#oCatalogStatus').textContent=`${catalog.length} productos · catálogo actualizado. Revisá el precio de Cults al cotizar; podés editarlo.`;
     }catch(error){
-      try{const response=await fetch('orders-catalog.json');if(!response.ok)throw Error();const data=await response.json();catalog=normalizeCatalog(data.products);catalogLoaded=true;$('#oCatalogStatus').textContent=`Copia del catálogo del ${data.updatedAt} · ${catalog.length} productos. No se pudo actualizar: verificá los precios antes de enviar.`;}
+      try{const response=await fetch('orders-catalog.json?v=20261214-search-1');if(!response.ok)throw Error();const data=await response.json();catalog=normalizeCatalog(data.products);catalogIndex=S.createIndex(catalog);catalogLoaded=true;$('#oCatalogStatus').textContent=`Copia del catálogo del ${data.updatedAt} · ${catalog.length} productos. No se pudo actualizar: verificá los precios antes de enviar.`;}
       catch{$('#oCatalogStatus').textContent='No se pudo cargar el catálogo. Podés agregar productos manualmente.';}
     }finally{$('#oReloadCatalog').disabled=false;searchCatalog();}
   }
@@ -164,9 +169,13 @@ window.JG3DOrders={create(host){
   }
   $('#orderForm').onsubmit=save;$('#orderPayment').onsubmit=confirmPayment;
   $('#orderNew').onclick=()=>open();$('#orderClose').onclick=()=>{if(!busy){$('#orderForm').hidden=true;draft=null;}};$('#opClose').onclick=()=>{if(!busy){$('#orderPayment').hidden=true;paymentOrder=null;}};
-  $('#oManual').onclick=()=>addItem();$('#oReloadCatalog').onclick=()=>loadCatalog(true);$('#oSearch').oninput=searchCatalog;
-  $('#oResults').onclick=ev=>{const button=ev.target.closest('[data-o-product]');if(!button)return;const p=catalog.find(p=>p.id===button.dataset.oProduct);if(p){addItem(p);searchCatalog();}};
-  $('#oItems').onclick=ev=>{const button=ev.target.closest('[data-o-remove]');if(button){button.closest('.order-item').remove();totals();searchCatalog();}};
+  $('#oManual').onclick=()=>addItem();$('#oReloadCatalog').onclick=()=>loadCatalog(true);$('#oSearch').oninput=()=>searchCatalog();
+  $('#oSearch').onkeydown=ev=>{if(ev.key==='Enter')ev.preventDefault();};
+  $('#oSearchClear').onclick=()=>{$('#oSearch').value='';searchCatalog();$('#oSearch').focus();};
+  $('#oSearchMore').onclick=()=>{shownResults+=12;searchCatalog(false);};
+  view.querySelector('.order-search-examples').onclick=ev=>{const button=ev.target.closest('[data-o-search]');if(button){$('#oSearch').value=button.dataset.oSearch;searchCatalog();$('#oSearch').focus();}};
+  $('#oResults').onclick=ev=>{const button=ev.target.closest('[data-o-product]');if(!button||button.disabled)return;const p=catalog.find(p=>p.id===button.dataset.oProduct);if(p){addItem(p);searchCatalog(false);}};
+  $('#oItems').onclick=ev=>{const button=ev.target.closest('[data-o-remove]');if(button){button.closest('.order-item').remove();totals();searchCatalog(false);}};
   $('#orderForm').addEventListener('input',totals);$('#orderForm').addEventListener('change',totals);
   $('#oClient').onchange=()=>{const c=host.clients().find(c=>c.id===$('#oClient').value);for(const [id,key]of[['oName','name'],['oEmail','email'],['oPhone','phone']])$('#'+id).value=c?.[key] || '';if(c){$('#oCountry').value=c.country;$('#oLanguage').value=c.language || 'en';}};
   $('#oCountry').onchange=()=>{$('#oLanguage').value=({BR:'pt',AR:'es'})[$('#oCountry').value]||'en';};
@@ -180,4 +189,5 @@ window.JG3DOrders={create(host){
   return {start(){active=true;generation++;render();},stop(){active=false;generation++;draft=null;paymentOrder=null;$('#orderForm').reset();$('#orderPayment').reset();$('#orderForm').hidden=true;$('#orderPayment').hidden=true;$('#oRows').replaceChildren();$('#oItems').replaceChildren();},render,
     document:order=>O.documentHTML(order,host.footer),message:O.message,preparePrint:order=>O.preparePrint(order,host.footer)};
 }};
+
 

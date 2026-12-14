@@ -39,6 +39,9 @@ La aplicación usa Supabase Auth para el acceso privado y una fila protegida por
 La sección **Pedidos de archivos** prepara presupuestos para archivos existentes, separados de los trabajos de modelado:
 
 - Buscar productos por nombre, ECU o vehículo en el catálogo público JG3D, o agregarlos manualmente. Se puede editar el precio USD de cada archivo para ese pedido. Cada fila es un archivo o pack; máximo 30 filas.
+- La búsqueda de pedidos combina palabras en cualquier orden, ignora tildes y reconoce referencias como `FT 450`, `Nano Pro`, `WB-02` y `52 mm`. Usa el vocabulario ES/PT/EN verificado del catálogo web, junto con categorías y traducciones de términos de pieza. Ejemplos: `painel gol g2 injepro`, `nano pro e36`, `difusor audi 52 mm` o `conector 44 pines`. Se puede pegar una URL de Cults o un slug exacto. No se aproximan números de modelo ni se confunden Gol y Golf.
+- Los resultados priorizan coincidencias literales, indican cuántos productos se encontraron y permiten ver más de los 12 iniciales. Limpiar y los ejemplos de búsqueda no guardan el pedido; Enter dentro del buscador tampoco lo envía. Los productos agregados quedan deshabilitados y conservan sus precios.
+- `orders-search.js` mantiene una copia del vocabulario confirmado de `jg3dworks/catalog/catalog.js` y añade traducciones por nombre/categoría para nuevas publicaciones. Es solo un índice de búsqueda: no modifica compatibilidades, títulos, precios ni pedidos guardados. `orders-catalog.json` incluye la copia de respaldo de los 140 productos al 14/12/2026 para poder buscarlos si la consulta al catálogo no está disponible.
 - Se consulta `jg3dworks/main/catalog/data.js` como JSON, sin ejecutar el contenido remoto. Si no se puede actualizar, se muestra la fecha de la copia incluida en `orders-catalog.json`. Los precios son referencias del catálogo: no una consulta en tiempo real a Cults.
 - Activar marca del cliente agrega 20% a todos los archivos. Después se resta el descuento fijo en USD. El total debe ser positivo.
 - Para PayPal se calcula el bruto necesario para cubrir el neto acordado usando la comisión configurada y redondeo hacia arriba al centavo. La comisión vigente en la aplicación se conserva en cada pedido.
@@ -58,7 +61,7 @@ El recibo usa `source_quote_id` para vincular el pedido y guarda su copia inmuta
 
 ### Verificación del módulo de pedidos
 
-Ejecutar con Node: `node --test tests/orders.test.cjs tests/orders-payment.test.cjs`.
+Ejecutar con Node: `node --test tests/orders.test.cjs tests/orders-payment.test.cjs tests/orders-search.test.cjs`.
 Las pruebas cubren cálculo, redondeo, conciliación del descuento visible en ES/EN/PT, privacidad del neto en documentos y mensajes, escape de texto, pagos parciales, reintentos, concurrencia, anulación y cambios de sesión.
 
 Se comprobó el formato de inserción contra Supabase usando el rol autenticado dentro de una transacción revertida. Se confirmó después que no quedó el registro de prueba.
@@ -90,4 +93,5 @@ Solo se permite actualizar estado y motivo; los importes y el cliente guardado s
 ### Verificación
 
 Se probaron cálculos, tres idiomas y monedas, alta de cliente, estados, historial, PDF y regresión de presupuestos con datos ficticios. En Supabase se verificaron permisos, aislamiento por usuario, numeración, edición restringida y anulación dentro de transacciones revertidas. No se agregaron pagos de prueba permanentes.
+
 
