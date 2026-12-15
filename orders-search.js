@@ -348,9 +348,13 @@
     ["horquilha piscina limpa-fundo horqueta pileta limpiafondo pool vacuum fork", ["repuesto-de-mango-horqueta-para-piletas-vulcano"]],
     // Exact kit with separate wideband bracket for both Nano generations.
     ["nano pro nano v2 wb-o2 wb-02 wb o2 wbo2 nano antigo nano viejo old nano visor solar parasol sun visor", ["universal-adjustable-fueltech-ecu-wideband-mount-ft300-ft350-ft400-ft450-ft500-f"]],
+    ["coluna de direção columna de dirección steering column",["octtane-w4-wideband-universal-steering-column-mount","fueltech-nano-pro-nano-v2-wb-o2-universal-steering-column-wideband-mount"]],
+    ["console central consola central center console",["mount-vw-gol-g3-center-console-fueltech-ft300-ft350-ft400-ft500-ft500-lite-gear"]],
+    ["gol bola painel de instrumentos tablero de instrumentos cuadro de instrumentos instrument cluster",["injepro-t3k-t4k-t5k-dashboard-instrument-panel-vw-gol-g2-parati-saveiro"]],
+    ["nano antigo nano antiguo nano viejo old nano",["fueltech-nano-pro-nano-v2-wb-o2-universal-steering-column-wideband-mount"]],
   ];
 
-  SEARCH_TERMS.push(['painel tablero salpicadero dashboard dash panel gol bola sem wideband sin wideband without wideband',[
+  SEARCH_TERMS.push(['painel tablero salpicadero dashboard dash panel gol bola',[
     'injepro-t3k-t4k-t5k-dashboard-instrument-panel-vw-gol-g2-parati-saveiro'
   ]]);
   const byId=new Map();
