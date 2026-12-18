@@ -357,6 +357,11 @@
   SEARCH_TERMS.push(['painel tablero salpicadero dashboard dash panel gol bola',[
     'injepro-t3k-t4k-t5k-dashboard-instrument-panel-vw-gol-g2-parati-saveiro'
   ]]);
+  // Exact radio-slot term and equipment aliases for the verified designs.
+  SEARCH_TERMS.push(
+    ["moldura rádio estéreo stereo console central consola central center console", ["fueltech-wideband-nano-pro-nano-v2-1-din-radio-mount-civic-eg-1992-1995"]],
+    ["ft400 ft450 ft550", ["double-din-mount-for-fueltech-ft450-400-550-nissan-300zx"]]
+  );
   const byId=new Map();
   for(const [terms,ids] of SEARCH_TERMS)for(const id of ids)byId.set(id,(byId.get(id)||'')+' '+terms);
   const categoryTerms={
@@ -373,6 +378,9 @@
     return String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
       .replace(/\bvolkswagen\b/g,'vw')
       .replace(/\bwide[\s-]+band\b/g,'wideband')
+      .replace(/\b([12])[\s-]*din\b/g, "$1din")
+    .replace(/\b(?:(?:single|simples?)[\s-]+din|din[\s-]+simples?)\b/g, "1din")
+    .replace(/\b(?:(?:double|doble|duplo)[\s-]+din|din[\s-]+(?:double|doble|duplo))\b/g, "2din")
       .replace(/\bft[\s-]*(\d{3})\b/g,'ft$1')
       .replace(/\bt[\s-]*(\d{1,4})[\s-]*k\b/g,'t$1k')
       .replace(/\badu[\s-]*([57])\b/g,'adu$1')
@@ -388,6 +396,7 @@
     return products.map((product,position)=>{
       const primary=normalize([product.name,product.id,product.brand,product.vehicle,product.category].filter(Boolean).join(' '));
       const extra=[byId.get(product.id)||'',categoryTerms[product.category]||''];
+      if(/\b[12]din\b/.test(primary))extra.push('din');
       // Word translations for newly published products, based only on their own names.
       if(/\b(panel|painel|dashboard|salpicadero)\b/.test(primary))extra.push('painel paineis panel paneles tablero tableros dashboard salpicadero');
       if(/\b(console|consola)\b/.test(primary))extra.push('console consola consolas');
